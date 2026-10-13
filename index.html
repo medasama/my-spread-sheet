@@ -101,6 +101,13 @@
 
   .empty{ text-align:center; color:var(--sub); font-size:13px; padding:20px 0; }
 
+  .bulk-settle-row{ display:none; margin-bottom:10px; }
+  .bulk-settle-row.show{ display:block; }
+  .bulk-settle-btn{
+    width:100%; padding:10px; border:none; border-radius:8px; background:var(--accent);
+    color:#fff; font-size:13px; font-weight:600;
+  }
+
   .tab-manage{ display:flex; gap:8px; font-size:12px; color:var(--sub); margin-top:8px; }
   .tab-manage button{ background:none; border:none; color:var(--sub); text-decoration:underline; font-size:12px; padding:0; }
 
@@ -243,6 +250,9 @@
   </div>
 
   <div class="card">
+    <div class="bulk-settle-row" id="bulkSettleRow">
+      <button type="button" class="bulk-settle-btn" id="bulkSettleBtn"></button>
+    </div>
     <div class="entry-list" id="entryList"></div>
     <div class="empty" id="emptyMsg" style="display:none;">この条件のデータはまだありません</div>
   </div>
@@ -469,6 +479,15 @@ function render(){
 
   renderStoreChips();
   renderStoreFilterOptions();
+
+  const bulkRow = $("bulkSettleRow");
+  if (settledMode === "unsettled" && filtered.length){
+    bulkRow.classList.add("show");
+    $("bulkSettleBtn").textContent = `表示中の${filtered.length}件をまとめて精算済みにする`;
+  } else {
+    bulkRow.classList.remove("show");
+  }
+
   window.__lastFiltered = filtered;
 }
 
@@ -532,6 +551,18 @@ function cancelEdit(){
   render();
 }
 
+async function bulkSettle(){
+  const filtered = window.__lastFiltered || [];
+  if (!filtered.length) return;
+  if (!confirm(`表示中の${filtered.length}件をすべて精算済みにします。よろしいですか？`)) return;
+
+  const ids = filtered.map(e => e.id);
+  const { error } = await sb.from("money_entries").update({ settled: true }).in("id", ids);
+  if (error){ toast("更新失敗: " + error.message); return; }
+  toast(`${ids.length}件を精算済みにしました`);
+  await loadEntries();
+}
+
 function escapeHtml(str){
   return String(str).replace(/[&<>"']/g, c=>({
     "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
@@ -588,6 +619,7 @@ function wireEvents(){
   $("copyLinkBtn").onclick = copyLinkUrl;
   $("closeLinkModalBtn").onclick = hideLinkModal;
   $("linkModal").onclick = (ev)=>{ if (ev.target.id === "linkModal") hideLinkModal(); };
+  $("bulkSettleBtn").onclick = bulkSettle;
 }
 
 function periodLabel(){
