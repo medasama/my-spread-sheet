@@ -342,8 +342,11 @@ function todayStr(){ return ymd(new Date()); }
 
 /* ---------- 通信（Supabase REST） ---------- */
 async function api(path, opt = {}){
+  // 読み込みだけ20秒で打ち切る（書き込みは届いたか分からなくなるので打ち切らない）
+  const limit = !opt.method && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined;
   const r = await fetch(SUPABASE_URL + "/rest/v1/" + path, {
     method: opt.method || "GET",
+    signal: limit,
     cache: "no-store",
     headers: Object.assign({ apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" }, opt.headers || {}),
     body: opt.body ? JSON.stringify(opt.body) : undefined
