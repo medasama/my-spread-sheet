@@ -4,9 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>お金の帳簿</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous"></script>
 <style>
   :root{
     --bg:#f5f5f3; --card:#ffffff; --ink:#1f1f1f; --sub:#767672;
@@ -108,7 +107,7 @@
     color:#fff; font-size:13px; font-weight:600;
   }
 
-  .tab-manage{ display:flex; gap:8px; font-size:12px; color:var(--sub); margin-top:8px; }
+  .tab-manage{ display:flex; flex-wrap:wrap; gap:8px 14px; font-size:12px; color:var(--sub); margin-top:8px; }
   .tab-manage button{ background:none; border:none; color:var(--sub); text-decoration:underline; font-size:12px; padding:0; }
 
   .toast{
@@ -139,6 +138,19 @@
   #printArea.capture th{ background:#eee; }
   #printArea.capture td.num, #printArea.capture th.num{ text-align:right; }
   #printArea.capture tfoot td{ font-weight:700; background:#f5f5f5; }
+
+  .gate{ display:none; position:fixed; inset:0; background:var(--bg); z-index:100; align-items:center; justify-content:center; padding:20px; }
+  .gate.show{ display:flex; }
+  .gate-card{ background:var(--card); border:1px solid var(--border); border-radius:14px; padding:22px; width:100%; max-width:360px; }
+  .gate-card h2{ font-size:18px; margin:0 0 8px; }
+  .gate-card p{ font-size:14px; line-height:1.7; margin:0 0 14px; }
+  .gate-card input{ width:100%; font-size:16px; padding:11px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px; }
+  .gate-card button{ width:100%; font-size:15px; padding:12px; border:none; border-radius:8px; background:var(--accent); color:#fff; }
+  .gate-err{ color:var(--danger); font-size:13px; min-height:20px; }
+  .legacy-card p{ font-size:13px; line-height:1.7; margin:6px 0 10px; }
+  .legacy-card button{ width:100%; font-size:14px; padding:11px; border:none; border-radius:8px; background:var(--accent); color:#fff; margin-top:6px; }
+  .legacy-card button.danger{ background:var(--danger); }
+  .legacy-card button:disabled{ opacity:.4; }
 
   @media print{
     body *{ visibility:hidden; }
@@ -190,8 +202,8 @@
     <div class="sub" id="connStatus">接続中...</div>
   </div>
   <div class="header-export">
-    <button type="button" class="export-link" id="pdfBtn">PDF出力</button>
-    <button type="button" class="export-link" id="pdfLinkBtn">PDFリンク</button>
+    <button type="button" class="export-link" id="pdfBtn">印刷</button>
+    <button type="button" class="export-link" id="pdfFileBtn">PDF保存</button>
     <button type="button" class="export-link" id="csvBtn">CSV出力</button>
   </div>
 </header>
@@ -199,6 +211,13 @@
 <div class="tabs" id="tabBar"></div>
 
 <main>
+  <div class="card legacy-card" id="legacyCard" style="display:none;">
+    <b>暗号化前の記録</b>
+    <p id="legacyMsg"></p>
+    <button type="button" id="legacyImportBtn">暗号化して取り込む</button>
+    <button type="button" id="legacyCsvBtn">1. CSVの控えを保存</button>
+    <button type="button" class="danger" id="legacyDeleteBtn">2. 元の記録を消す</button>
+  </div>
   <div class="card sum-card">
     <div class="sum-label">合計</div>
     <div class="sum-value" id="sumValue">¥0</div>
@@ -260,6 +279,8 @@
   <div class="tab-manage">
     <button id="renameTabBtn">タブ名を変更</button>
     <button id="deleteTabBtn">このタブを削除</button>
+    <button id="allCsvBtn">全タブをCSVで控える</button>
+    <button id="forgetBtn">この端末の記憶を消す</button>
   </div>
 </main>
 
@@ -267,57 +288,263 @@
 
 <div id="printArea"></div>
 
-<div class="link-modal" id="linkModal">
+<div class="link-modal" id="pdfModal">
   <div class="link-modal-card">
-    <h3>PDFのリンクができました</h3>
-    <input type="text" class="link-url-input" id="linkUrlInput" readonly onclick="this.select()">
+    <h3>PDFができました</h3>
     <div class="link-modal-actions">
-      <button type="button" class="btn-copy" id="copyLinkBtn">リンクをコピー</button>
-      <a href="#" class="btn-line" id="lineShareLink" target="_blank" rel="noopener">LINEで送る</a>
+      <button type="button" class="btn-line" id="pdfShareBtn">共有して送る</button>
+      <a href="#" class="btn-copy" id="pdfSaveLink">端末に保存</a>
     </div>
-    <button type="button" class="link-modal-close" id="closeLinkModalBtn">閉じる</button>
+    <button type="button" class="link-modal-close" id="closePdfModalBtn">閉じる</button>
+  </div>
+</div>
+
+<div class="gate" id="gate">
+  <div class="gate-card">
+    <h2 id="gateTitle">合言葉</h2>
+    <p id="gateDesc"></p>
+    <form id="gateForm">
+      <input type="password" id="gateInput" placeholder="合言葉" aria-label="合言葉" autocomplete="current-password">
+      <input type="password" id="gateInput2" placeholder="もう一度入力" aria-label="合言葉をもう一度入力" autocomplete="new-password">
+      <div class="gate-err" id="gateErr" role="alert"></div>
+      <button type="submit" id="gateBtn">開く</button>
+    </form>
   </div>
 </div>
 
 <script>
-// ▼▼▼ ここを自分のSupabaseプロジェクトの値に書き換えてください ▼▼▼
 const SUPABASE_URL = "https://edfrjxjdzxutcjeayfac.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_GVtanlT_gDwSEQSsZPC_NQ_nEK-60x2";
-// ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+const VAULT = "money_vault";
 
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
-let tabs = [];
-let currentTab = null;
-let entries = [];
+let tabs = [];          // {id, name, sort_order}
+let currentTab = null;  // タブのid
+let allEntries = [];    // 全タブの明細（復号済み）
+let entries = [];       // 表示中のタブの明細
+let migrated = {};      // 取り込み済みの旧記録 {旧id: 内容のハッシュ}
+let masterKey = null;
 
 const $ = (id) => document.getElementById(id);
+const tabName = () => (tabs.find(t=>t.id === currentTab) || {}).name || "";
 
 function toast(msg){
   const t = $("toast");
   t.textContent = msg;
   t.classList.add("show");
-  setTimeout(()=>t.classList.remove("show"), 1800);
+  setTimeout(()=>t.classList.remove("show"), 2200);
 }
 
-function todayStr(){
-  return new Date().toISOString().slice(0,10);
+// 日付は端末の時刻（日本時間）で扱う。toISOStringだと朝9時前に前日になる
+function ymd(d){
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+}
+function todayStr(){ return ymd(new Date()); }
+
+/* ---------- 通信（Supabase REST） ---------- */
+async function api(path, opt = {}){
+  const r = await fetch(SUPABASE_URL + "/rest/v1/" + path, {
+    method: opt.method || "GET",
+    cache: "no-store",
+    headers: Object.assign({ apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" }, opt.headers || {}),
+    body: opt.body ? JSON.stringify(opt.body) : undefined
+  });
+  const text = await r.text();
+  let data = null;
+  try{ data = text ? JSON.parse(text) : null; }catch(_){}
+  if (!r.ok){
+    const err = new Error((data && data.message) || ("通信エラー " + r.status));
+    err.status = r.status; err.code = data && data.code;
+    throw err;
+  }
+  return data;
+}
+// 1回の上限（1000件）を超えても全部読む
+async function readAll(table, order){
+  const out = [];
+  for (let off = 0; ; off += 500){
+    const page = await api(`${table}?select=*&order=${order}&limit=500&offset=${off}`);
+    out.push(...page);
+    if (page.length < 500) return out;
+  }
+}
+const inList = (ids) => "in.(" + ids.map(i => '"' + encodeURIComponent(String(i).replace(/(["\\])/g, "\\$1")) + '"').join(",") + ")";
+
+/* ---------- 暗号化（合言葉 → AES-GCM） ---------- */
+const b64 = (buf) => { let s = ""; new Uint8Array(buf).forEach(b => s += String.fromCharCode(b)); return btoa(s); };
+const unb64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const utf8 = (s) => new TextEncoder().encode(s);
+
+async function deriveKey(pass, saltB64){
+  const km = await crypto.subtle.importKey("raw", utf8(pass.normalize("NFKC")), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name:"PBKDF2", salt:unb64(saltB64), iterations:600000, hash:"SHA-256" },
+    km, { name:"AES-GCM", length:256 }, true, ["encrypt","decrypt"]);
+}
+// 行のidと種類も一緒に封をする（別の行の中身と入れ替えられたら復号に失敗する）
+async function seal(id, kind, obj, key = masterKey){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const buf = await crypto.subtle.encrypt({ name:"AES-GCM", iv, additionalData:utf8(kind + ":" + id) }, key, utf8(JSON.stringify(obj)));
+  return { id, kind, body:b64(buf), iv:b64(iv), updated_at:new Date().toISOString() };
+}
+async function unseal(row, key = masterKey){
+  const buf = await crypto.subtle.decrypt({ name:"AES-GCM", iv:unb64(row.iv), additionalData:utf8(row.kind + ":" + row.id) }, key, unb64(row.body));
+  return JSON.parse(new TextDecoder().decode(buf));
+}
+async function putRows(items){ // [{id, kind, data}]
+  const rows = await Promise.all(items.map(i => seal(i.id, i.kind, i.data)));
+  for (let i = 0; i < rows.length; i += 200){
+    await api(VAULT, { method:"POST", headers:{ Prefer:"resolution=merge-duplicates,return=minimal" }, body:rows.slice(i, i+200) });
+  }
+}
+async function dropRows(ids){
+  for (let i = 0; i < ids.length; i += 50) await api(`${VAULT}?id=${inList(ids.slice(i, i+50))}`, { method:"DELETE" });
 }
 
+/* ---------- 鍵を端末に記憶 ---------- */
+function idb(mode, fn){
+  return new Promise((ok, ng) => {
+    const r = indexedDB.open("money_vault_secure", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onerror = () => ng(r.error);
+    r.onsuccess = () => {
+      const tx = r.result.transaction("kv", mode), q = fn(tx.objectStore("kv"));
+      tx.oncomplete = () => { r.result.close(); ok(q.result); };
+      tx.onerror = tx.onabort = () => { r.result.close(); ng(tx.error); };
+    };
+  });
+}
+const keySave = (raw) => idb("readwrite", s => s.put(raw, "key"));
+const keyLoad = () => idb("readonly", s => s.get("key"));
+const keyForget = () => idb("readwrite", s => s.delete("key"));
+
+/* ---------- 起動・合言葉 ---------- */
 async function init(){
-  $("inpDate").value = todayStr();
-  await loadTabs();
   wireEvents();
+  $("inpDate").value = todayStr();
+  if (!window.crypto || !crypto.subtle) return gateMessage("このブラウザでは暗号化が使えません", "https:// のURLで開き直してください。");
+  let meta;
+  try{
+    meta = await api(`${VAULT}?select=*&kind=eq.meta`);
+  }catch(e){
+    if (e.status === 404 || e.code === "PGRST205" || e.code === "42P01"){
+      return gateMessage("あと1つ準備が必要です", "Supabaseで migration_add_vault.sql を1回実行してから、開き直してください。今までの記録はそのまま残っています。");
+    }
+    return gateMessage("つながりませんでした", "通信環境を確かめて、開き直してください。（" + e.message + "）");
+  }
+  const salt = meta.find(r=>r.id === "salt"), check = meta.find(r=>r.id === "check");
+  if (!salt && !check) return showGate("create");
+  if (!salt || !check) return gateMessage("保存データに不足があります", "合言葉の確認に使う情報が欠けています。何も変更せず、このまま相談してください。");
+  try{
+    const raw = await keyLoad();
+    if (raw){
+      const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", true, ["encrypt","decrypt"]);
+      await unseal(check, key);
+      masterKey = key;
+      return openLedger();
+    }
+  }catch(_){ masterKey = null; }
+  showGate("enter", salt, check);
 }
 
-async function loadTabs(){
-  const { data, error } = await sb.from("money_tabs").select("*").order("sort_order", { ascending:true });
-  if (error){ $("connStatus").textContent = "接続エラー: " + error.message; return; }
-  tabs = data;
-  $("connStatus").textContent = "";
-  if (!currentTab && tabs.length) currentTab = tabs[0].name;
+function gateMessage(title, desc){
+  $("gateTitle").textContent = title;
+  $("gateDesc").textContent = desc;
+  $("gateForm").style.display = "none";
+  $("gate").classList.add("show");
+}
+
+function showGate(mode, salt, check){
+  const create = mode === "create";
+  $("gateTitle").textContent = create ? "合言葉を決める" : "合言葉を入力";
+  $("gateDesc").textContent = create
+    ? "帳簿はこの合言葉で暗号化して保存します。忘れると誰にも戻せないので、必ず控えておいてください。10文字以上。"
+    : "この端末で最初の1回だけ入力します。";
+  $("gateInput2").style.display = create ? "" : "none";
+  $("gateForm").style.display = "";
+  $("gate").classList.add("show");
+  $("gateForm").onsubmit = async (ev)=>{
+    ev.preventDefault();
+    const p = $("gateInput").value, err = $("gateErr"), btn = $("gateBtn");
+    err.textContent = "";
+    if (!p) return;
+    if (create && p.length < 10){ err.textContent = "10文字以上にしてください"; return; }
+    if (create && p !== $("gateInput2").value){ err.textContent = "2つの入力が違います"; return; }
+    btn.disabled = true; btn.textContent = "確認中…";
+    try{
+      if (create){
+        const s = b64(crypto.getRandomValues(new Uint8Array(16)));
+        const key = await deriveKey(p, s);
+        // saltと確認用を1回でまとめて入れる（片方だけ残るのを防ぐ）
+        await api(VAULT, { method:"POST", headers:{ Prefer:"return=minimal" }, body:[
+          { id:"salt", kind:"meta", body:s, iv:"", updated_at:new Date().toISOString() },
+          await seal("check", "meta", "ok", key)
+        ]});
+        masterKey = key;
+      } else {
+        const key = await deriveKey(p, salt.body);
+        try{ await unseal(check, key); }catch(_){ err.textContent = "合言葉が違います"; return; }
+        masterKey = key;
+      }
+      try{ await keySave(await crypto.subtle.exportKey("raw", masterKey)); }
+      catch(_){ toast("この端末では鍵を記憶できませんでした（次回も合言葉が必要です）"); }
+      $("gateInput").value = $("gateInput2").value = "";
+      $("gate").classList.remove("show");
+      await openLedger();
+    }catch(e){
+      if (e.status === 409) err.textContent = "別の端末で合言葉が決められました。開き直してください";
+      else err.textContent = "うまくいきませんでした：" + e.message;
+    }finally{ btn.disabled = false; btn.textContent = "開く"; }
+  };
+}
+
+async function openLedger(){
+  if (await reload()) await checkLegacy();
+}
+
+/* ---------- 読み込み ---------- */
+async function fetchVault(){
+  const rows = (await readAll(VAULT, "id")).filter(r => r.kind !== "meta");
+  const out = { tabs:[], entries:[], migrated:{}, broken:0 };
+  await Promise.all(rows.map(async r=>{
+    try{
+      const d = await unseal(r);
+      if (r.kind === "tab") out.tabs.push(Object.assign(d, { id:r.id }));
+      else if (r.kind === "entry") out.entries.push(Object.assign(d, { id:r.id }));
+      else if (r.id === "migrated") out.migrated = d;
+    }catch(_){ out.broken++; }
+  }));
+  out.tabs.sort((a,b)=> (a.sort_order - b.sort_order) || (a.id < b.id ? -1 : 1));
+  out.entries.sort((a,b)=> a.entry_date < b.entry_date ? 1 : a.entry_date > b.entry_date ? -1 : (a.id < b.id ? -1 : 1));
+  return out;
+}
+
+async function reload(){
+  try{
+    const v = await fetchVault();
+    tabs = v.tabs; allEntries = v.entries; migrated = v.migrated;
+    $("connStatus").textContent = v.broken ? `読めない記録が${v.broken}件あります` : "🔒 暗号化して保存中";
+  }catch(e){
+    $("connStatus").textContent = "読み込みエラー: " + e.message;
+    return false;
+  }
+  if (!tabs.some(t=>t.id === currentTab)) currentTab = tabs.length ? tabs[0].id : null;
   renderTabs();
-  if (currentTab) await loadEntries();
+  selectEntries();
+  return true;
+}
+function selectEntries(){
+  entries = allEntries.filter(e=>e.tab_id === currentTab);
+  render();
+}
+
+// 保存処理の共通の形。失敗したら画面に出して false を返す
+async function attempt(label, fn){
+  try{ await fn(); return true; }
+  catch(e){ toast(label + "失敗: " + e.message); return false; }
+}
+function entryData(e, patch){
+  const d = Object.assign({}, e, patch || {});
+  delete d.id;
+  return d;
 }
 
 function renderTabs(){
@@ -325,9 +552,9 @@ function renderTabs(){
   bar.innerHTML = "";
   tabs.forEach(t=>{
     const b = document.createElement("button");
-    b.className = "tab-btn" + (t.name === currentTab ? " active" : "");
+    b.className = "tab-btn" + (t.id === currentTab ? " active" : "");
     b.textContent = t.name;
-    b.onclick = async ()=>{ currentTab = t.name; renderTabs(); await loadEntries(); };
+    b.onclick = ()=>{ currentTab = t.id; if ($("editingId").value) cancelEdit(); renderTabs(); selectEntries(); };
     bar.appendChild(b);
   });
   const add = document.createElement("button");
@@ -338,43 +565,32 @@ function renderTabs(){
 }
 
 async function addTab(){
-  const name = prompt("新しいタブ名を入力してください（例：日用品、〇〇の医療費 など）");
+  const name = (prompt("新しいタブ名を入力してください（例：日用品、〇〇の医療費 など）") || "").trim();
   if (!name) return;
+  if (tabs.some(t=>t.name === name)){ toast("同じ名前のタブがあります"); return; }
   const maxOrder = tabs.reduce((m,t)=>Math.max(m, t.sort_order||0), 0);
-  const { error } = await sb.from("money_tabs").insert({ name, sort_order: maxOrder + 1 });
-  if (error){ toast("追加失敗: " + error.message); return; }
-  currentTab = name;
-  await loadTabs();
+  const id = crypto.randomUUID();
+  if (!await attempt("追加", ()=>putRows([{ id, kind:"tab", data:{ name, sort_order:maxOrder+1 } }]))) return;
+  currentTab = id;
+  await reload();
 }
 
 async function renameCurrentTab(){
   if (!currentTab) return;
-  const name = prompt("新しいタブ名", currentTab);
-  if (!name || name === currentTab) return;
-  const { error: e1 } = await sb.from("money_tabs").update({ name }).eq("name", currentTab);
-  if (e1){ toast("変更失敗: " + e1.message); return; }
-  await sb.from("money_entries").update({ tab_name: name }).eq("tab_name", currentTab);
-  currentTab = name;
-  await loadTabs();
+  const name = (prompt("新しいタブ名", tabName()) || "").trim();
+  if (!name || name === tabName()) return;
+  if (tabs.some(t=>t.name === name)){ toast("同じ名前のタブがあります"); return; }
+  const t = tabs.find(t=>t.id === currentTab);
+  if (!await attempt("変更", ()=>putRows([{ id:t.id, kind:"tab", data:{ name, sort_order:t.sort_order } }]))) return;
+  await reload();
 }
 
 async function deleteCurrentTab(){
   if (!currentTab) return;
-  if (!confirm(`「${currentTab}」タブとその中の全データを削除します。よろしいですか？`)) return;
-  await sb.from("money_entries").delete().eq("tab_name", currentTab);
-  await sb.from("money_tabs").delete().eq("name", currentTab);
-  currentTab = null;
-  await loadTabs();
-}
-
-async function loadEntries(){
-  const { data, error } = await sb.from("money_entries")
-    .select("*")
-    .eq("tab_name", currentTab)
-    .order("entry_date", { ascending:false });
-  if (error){ toast("読み込み失敗: " + error.message); return; }
-  entries = data;
-  render();
+  if (!confirm(`「${tabName()}」タブとその中の全データを削除します。よろしいですか？`)) return;
+  const ids = allEntries.filter(e=>e.tab_id === currentTab).map(e=>e.id);
+  await attempt("削除", async ()=>{ await dropRows(ids); await dropRows([currentTab]); });
+  await reload();
 }
 
 function getPeriodRange(){
@@ -383,12 +599,12 @@ function getPeriodRange(){
   if (period === "thisMonth"){
     const from = new Date(now.getFullYear(), now.getMonth(), 1);
     const to = new Date(now.getFullYear(), now.getMonth()+1, 0);
-    return [from.toISOString().slice(0,10), to.toISOString().slice(0,10)];
+    return [ymd(from), ymd(to)];
   }
   if (period === "lastMonth"){
     const from = new Date(now.getFullYear(), now.getMonth()-1, 1);
     const to = new Date(now.getFullYear(), now.getMonth(), 0);
-    return [from.toISOString().slice(0,10), to.toISOString().slice(0,10)];
+    return [ymd(from), ymd(to)];
   }
   if (period === "custom"){
     return [$("rangeFrom").value || null, $("rangeTo").value || null];
@@ -460,10 +676,9 @@ function render(){
       ev.stopPropagation();
       if (!confirm("この記録を削除します。よろしいですか？")) return;
       const id = btn.getAttribute("data-id");
-      const { error } = await sb.from("money_entries").delete().eq("id", id);
-      if (error){ toast("削除失敗: " + error.message); return; }
+      if (!await attempt("削除", ()=>dropRows([id]))) return;
       if ($("editingId").value === id) cancelEdit();
-      await loadEntries();
+      await reload();
     };
   });
 
@@ -471,9 +686,9 @@ function render(){
     chk.onclick = (ev)=> ev.stopPropagation();
     chk.onchange = async ()=>{
       const id = chk.getAttribute("data-id");
-      const { error } = await sb.from("money_entries").update({ settled: chk.checked }).eq("id", id);
-      if (error){ toast("更新失敗: " + error.message); chk.checked = !chk.checked; return; }
-      await loadEntries();
+      const target = allEntries.find(x=>x.id === id);
+      if (!target || !await attempt("更新", ()=>putRows([{ id, kind:"entry", data:entryData(target, { settled:chk.checked }) }]))){ chk.checked = !chk.checked; return; }
+      await reload();
     };
   });
 
@@ -556,11 +771,9 @@ async function bulkSettle(){
   if (!filtered.length) return;
   if (!confirm(`表示中の${filtered.length}件をすべて精算済みにします。よろしいですか？`)) return;
 
-  const ids = filtered.map(e => e.id);
-  const { error } = await sb.from("money_entries").update({ settled: true }).in("id", ids);
-  if (error){ toast("更新失敗: " + error.message); return; }
-  toast(`${ids.length}件を精算済みにしました`);
-  await loadEntries();
+  if (!await attempt("更新", ()=>putRows(filtered.map(e=>({ id:e.id, kind:"entry", data:entryData(e, { settled:true }) }))))) return;
+  toast(`${filtered.length}件を精算済みにしました`);
+  await reload();
 }
 
 function escapeHtml(str){
@@ -582,9 +795,14 @@ function wireEvents(){
 
   $("entryForm").onsubmit = async (ev)=>{
     ev.preventDefault();
+    if ($("submitBtn").disabled) return;
+    $("submitBtn").disabled = true;
+    try{ await saveEntry(); } finally { $("submitBtn").disabled = false; }
+  };
+  const saveEntry = async ()=>{
     if (!currentTab){ toast("先にタブを作成してください"); return; }
     const payload = {
-      tab_name: currentTab,
+      tab_id: currentTab,
       entry_date: $("inpDate").value,
       item: "",
       store: $("inpStore").value.trim(),
@@ -594,31 +812,42 @@ function wireEvents(){
     const editingId = $("editingId").value;
 
     if (editingId){
-      const { error } = await sb.from("money_entries").update(payload).eq("id", editingId);
-      if (error){ toast("更新失敗: " + error.message); return; }
+      const target = allEntries.find(x=>x.id === editingId);
+      if (!target){ toast("この記録は見つかりませんでした"); return; }
+      if (!await attempt("更新", ()=>putRows([{ id:editingId, kind:"entry", data:entryData(target, payload) }]))) return;
       toast("更新しました");
       cancelEdit();
     } else {
-      const { error } = await sb.from("money_entries").insert(payload);
-      if (error){ toast("追加失敗: " + error.message); return; }
+      if (!await attempt("追加", ()=>putRows([{ id:crypto.randomUUID(), kind:"entry", data:Object.assign(payload, { settled:false }) }]))) return;
       $("inpStore").value = "";
       $("inpAmount").value = "";
       $("inpNote").value = "";
       $("inpDate").value = todayStr();
       toast("追加しました");
     }
-    await loadEntries();
+    await reload();
   };
 
   $("cancelEditBtn").onclick = cancelEdit;
   $("renameTabBtn").onclick = renameCurrentTab;
   $("deleteTabBtn").onclick = deleteCurrentTab;
   $("pdfBtn").onclick = exportPDF;
-  $("pdfLinkBtn").onclick = exportPDFLink;
+  $("pdfFileBtn").onclick = exportPDFFile;
   $("csvBtn").onclick = exportCSV;
-  $("copyLinkBtn").onclick = copyLinkUrl;
-  $("closeLinkModalBtn").onclick = hideLinkModal;
-  $("linkModal").onclick = (ev)=>{ if (ev.target.id === "linkModal") hideLinkModal(); };
+  $("closePdfModalBtn").onclick = hidePdfModal;
+  $("pdfModal").onclick = (ev)=>{ if (ev.target.id === "pdfModal") hidePdfModal(); };
+  $("allCsvBtn").onclick = ()=>downloadCSV("お金の帳簿_全タブ", allRowsForCsv(allEntries, id=>(tabs.find(t=>t.id === id)||{}).name));
+  $("forgetBtn").onclick = async ()=>{
+    if (!confirm("この端末に記憶した鍵を消します。次に開くとき、合言葉が必要です。")) return;
+    try{ await keyForget(); location.reload(); }catch(e){ toast("消せませんでした: " + e.message); }
+  };
+  $("legacyImportBtn").onclick = importLegacy;
+  $("legacyCsvBtn").onclick = saveLegacyCsv;
+  $("legacyDeleteBtn").onclick = deleteLegacy;
+  // 別の端末で書いた分を、画面に戻ったときに取り込む（入力中は触らない）
+  document.addEventListener("visibilitychange", ()=>{
+    if (document.visibilityState === "visible" && masterKey && !$("editingId").value && !busy) reload();
+  });
   $("bulkSettleBtn").onclick = bulkSettle;
 }
 
@@ -647,7 +876,7 @@ function buildPrintHtml(filtered){
   `).join("");
 
   return `
-    <h2>お金の帳簿 - ${escapeHtml(currentTab)}</h2>
+    <h2>お金の帳簿 - ${escapeHtml(tabName())}</h2>
     <div class="print-meta">期間: ${periodLabel()}${kw ? " ／ キーワード: " + escapeHtml(kw) : ""} ／ 出力日: ${todayStr()}</div>
     <table>
       <thead>
@@ -670,7 +899,7 @@ function exportPDF(){
   window.print();
 }
 
-async function exportPDFLink(){
+async function exportPDFFile(){
   const filtered = window.__lastFiltered || [];
   if (!filtered.length){ toast("出力するデータがありません"); return; }
   if (typeof html2canvas === "undefined" || !window.jspdf){
@@ -708,51 +937,38 @@ async function exportPDFLink(){
     }
 
     const blob = pdf.output("blob");
-    const path = `${currentTab}/${Date.now()}.pdf`;
-
-    const { error: upErr } = await sb.storage.from("money-tabs-pdfs").upload(path, blob, {
-      contentType: "application/pdf",
-      upsert: true
-    });
-    if (upErr){
-      toast("アップロード失敗: " + upErr.message);
-      return;
-    }
-
-    const { data } = sb.storage.from("money-tabs-pdfs").getPublicUrl(path);
-    showLinkModal(data.publicUrl);
+    showPdfModal(new File([blob], `${tabName()}_${todayStr()}.pdf`, { type:"application/pdf" }));
   } catch(err){
     toast("PDF作成に失敗しました: " + err.message);
   } finally {
     area.classList.remove("capture");
+    area.innerHTML = "";
   }
 }
 
-function showLinkModal(url){
-  $("linkUrlInput").value = url;
-  const shareText = encodeURIComponent(`${currentTab}の記録\n${url}`);
-  $("lineShareLink").href = `https://line.me/R/msg/text/?${shareText}`;
-  $("linkModal").classList.add("show");
+// PDFはネットに置かず、端末の中だけで扱う
+let pdfUrl = null;
+function showPdfModal(file){
+  hidePdfModal();
+  pdfUrl = URL.createObjectURL(file);
+  $("pdfSaveLink").href = pdfUrl;
+  $("pdfSaveLink").download = file.name;
+  const canShare = !!(navigator.canShare && navigator.canShare({ files:[file] }));
+  $("pdfShareBtn").style.display = canShare ? "" : "none";
+  $("pdfShareBtn").onclick = async ()=>{
+    try{ await navigator.share({ files:[file] }); }
+    catch(e){ if (e.name !== "AbortError") toast("共有できませんでした。端末に保存してから送ってください"); }
+  };
+  $("pdfModal").classList.add("show");
 }
-
-function hideLinkModal(){
-  $("linkModal").classList.remove("show");
-}
-
-async function copyLinkUrl(){
-  const url = $("linkUrlInput").value;
-  try{
-    await navigator.clipboard.writeText(url);
-    toast("リンクをコピーしました");
-  } catch(err){
-    $("linkUrlInput").select();
-    toast("選択されたリンクをコピーしてください");
-  }
+function hidePdfModal(){
+  $("pdfModal").classList.remove("show");
+  if (pdfUrl){ URL.revokeObjectURL(pdfUrl); pdfUrl = null; }
 }
 
 function csvEscape(v){
   const s = String(v ?? "");
-  if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
   return s;
 }
 
@@ -772,18 +988,130 @@ function exportCSV(){
     ].join(","));
   });
 
+  downloadCSV(tabName(), lines);
+}
+
+function allRowsForCsv(list, nameOf){
+  return [["タブ","日付","店舗","金額","品目","メモ","精算状況"].join(",")].concat(list.map(e=>[
+    csvEscape(nameOf(e.tab_id)), e.entry_date, csvEscape(e.store||""), Number(e.amount),
+    csvEscape(e.item||""), csvEscape(e.memo||""), e.settled ? "済" : "未"].join(",")));
+}
+
+function downloadCSV(name, lines){
   // Googleスプレッドシート/Excelで日本語が文字化けしないようUTF-8 BOMを付与
-  const csvContent = "﻿" + lines.join("\r\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${currentTab}_${todayStr()}.csv`;
+  a.download = `${name}_${todayStr()}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  toast("CSVをダウンロードしました");
+  setTimeout(()=>URL.revokeObjectURL(url), 60000);
+  toast("CSVを保存しました");
+}
+
+/* ---------- 暗号化前の記録の取り込み・照合・削除 ---------- */
+let legacy = null;   // {tabs, entries}
+let legacyCsvSaved = false;
+let busy = false;
+
+const legacyCore = (e) => ({ entry_date:e.entry_date, item:e.item||"", store:e.store||"", amount:Number(e.amount||0), memo:e.memo||"", settled:!!e.settled });
+async function legacyHash(e){
+  return b64(await crypto.subtle.digest("SHA-256", utf8(JSON.stringify([e.tab_name, legacyCore(e)]))));
+}
+async function readLegacy(){
+  const [t, e] = await Promise.all([readAll("money_tabs", "name"), readAll("money_entries", "id")]);
+  for (const x of e) x.hash = await legacyHash(x);
+  return { tabs:t, entries:e };
+}
+const yen = (list) => "¥" + list.reduce((s,e)=>s + Number(e.amount||0), 0).toLocaleString();
+const pendingLegacy = () => legacy.entries.filter(e=>migrated[e.id] !== e.hash);
+
+async function checkLegacy(){
+  try{ legacy = await readLegacy(); }
+  catch(e){ legacy = null; $("legacyCard").style.display = "none"; return; }
+  renderLegacy();
+}
+function renderLegacy(){
+  const card = $("legacyCard");
+  if (!legacy || (!legacy.entries.length && !legacy.tabs.length)){ card.style.display = "none"; return; }
+  card.style.display = "";
+  const tabsPending = legacy.tabs.some(t=>!migrated["tab:" + t.name]);
+  const done = !pendingLegacy().length && !tabsPending;
+  $("legacyMsg").textContent = done
+    ? `${legacy.entries.length}件・合計${yen(legacy.entries)}を取り込み、内容の一致を確認しました。暗号化前の記録がまだネットに残っています。CSVの控えを保存してから消してください。`
+    : `暗号化していない記録が${legacy.entries.length}件（合計${yen(legacy.entries)}）あります。暗号化した帳簿に取り込みます。元の記録はまだ消しません。`;
+  $("legacyImportBtn").style.display = done ? "none" : "";
+  $("legacyCsvBtn").style.display = done ? "" : "none";
+  $("legacyDeleteBtn").style.display = done ? "" : "none";
+  $("legacyDeleteBtn").disabled = busy || !legacyCsvSaved;
+  $("legacyImportBtn").disabled = busy;
+}
+
+async function importLegacy(){
+  if (busy) return;
+  busy = true; renderLegacy();
+  try{
+    legacy = await readLegacy();
+    const now = await fetchVault();
+    if (now.broken) throw new Error("読めない記録があるため中止しました");
+    const items = [], idOf = {}, map = Object.assign({}, now.migrated);
+    let order = now.tabs.reduce((m,t)=>Math.max(m, t.sort_order||0), 0);
+    legacy.tabs.sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)).forEach(t=>{
+      const hit = now.tabs.find(x=>x.id === map["tab:" + t.name]) || now.tabs.find(x=>x.name === t.name);
+      idOf[t.name] = hit ? hit.id : crypto.randomUUID();
+      if (!hit) items.push({ id:idOf[t.name], kind:"tab", data:{ name:t.name, sort_order:++order } });
+      map["tab:" + t.name] = idOf[t.name];
+    });
+    const todo = legacy.entries.filter(e=>map[e.id] !== e.hash);
+    todo.forEach(e=>{
+      items.push({ id:e.id, kind:"entry", data:Object.assign({ tab_id:idOf[e.tab_name] }, legacyCore(e)) });
+      map[e.id] = e.hash;
+    });
+    await putRows(items);
+
+    // 保存先から読み直し、復号した中身を1件ずつ元の記録と比べる
+    const after = await fetchVault();
+    const byId = new Map(after.entries.map(e=>[e.id, e]));
+    const names = new Map(after.tabs.map(t=>[t.id, t.name]));
+    for (const e of todo){
+      const v = byId.get(e.id);
+      if (!v || !names.has(v.tab_id) || v.tab_id !== idOf[e.tab_name] || JSON.stringify(legacyCore(v)) !== JSON.stringify(legacyCore(e)))
+        throw new Error("元の記録と一致しないものがありました。元の記録は残っています");
+    }
+    await putRows([{ id:"migrated", kind:"cfg", data:map }]);
+    $("periodSelect").value = "all";
+    await reload();
+    toast(`${todo.length}件を取り込みました`);
+  }catch(e){
+    toast("取り込み失敗: " + e.message);
+    await reload();
+  }finally{ busy = false; renderLegacy(); }
+}
+
+function saveLegacyCsv(){
+  downloadCSV("お金の帳簿_暗号化前の控え", allRowsForCsv(legacy.entries.map(e=>Object.assign({}, e, { tab_id:e.tab_name })), n=>n));
+  legacyCsvSaved = true;
+  renderLegacy();
+}
+
+async function deleteLegacy(){
+  if (busy || !legacyCsvSaved) return;
+  if (!confirm(`暗号化前の記録${legacy.entries.length}件を、ネットから完全に消します。元に戻せません。CSVの控えが保存できていることを確認しましたか？`)) return;
+  busy = true; renderLegacy();
+  try{
+    // 消す直前にもう一度読み、取り込んでいない記録・変わった記録があれば止める
+    legacy = await readLegacy();
+    if (!await reload()) throw new Error("帳簿を読み込めませんでした");
+    if (pendingLegacy().length || legacy.tabs.some(t=>!migrated["tab:" + t.name])) throw new Error("取り込んでいない記録が見つかりました。もう一度取り込んでください");
+    const ids = legacy.entries.map(e=>e.id);
+    for (let i = 0; i < ids.length; i += 50) await api(`money_entries?id=${inList(ids.slice(i, i+50))}`, { method:"DELETE" });
+    if ((await readAll("money_entries", "id")).length) throw new Error("新しい記録が残っています。もう一度取り込んでください");
+    for (const t of legacy.tabs) await api(`money_tabs?name=${inList([t.name])}`, { method:"DELETE" });
+    toast("暗号化前の記録を消しました");
+  }catch(e){ toast("削除を中止しました: " + e.message); }
+  finally{ busy = false; await checkLegacy(); }
 }
 
 init();
